@@ -43,7 +43,7 @@ python scripts/measure.py out/depth/photoXXX_disp.npy 850 620 1010 620 --known 0
 
 ## 實拍版展示網頁
 用 3 張左眼照片各產 3 種風格（GPT Image，透過 Higgsfield），加上視差圖做成可切換、可對照、可量測的頁面：
-https://claude.ai/artifact/（見對話中的連結）
+https://claude.ai/artifact/7ARSiyQ5o51fWUZxeUwP1S
 
 ```
 python scripts/build_preview.py <工作資料夾> out/preview.html
