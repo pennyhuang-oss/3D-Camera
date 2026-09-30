@@ -205,7 +205,6 @@ DATA.rooms.forEach(function(r){
     var bb = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.1), baseMat); bb.position.set(mx, 0.05, mz); bb.rotation.y = ang; shell.add(bb);
   });
 });
-shellMats.forEach(function(m){ m.transparent = true; });
 scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 /* ---------- photo reliefs ---------- */
 var reliefs = [], spotLabels = [], texCache = {};
@@ -230,7 +229,8 @@ function buildRelief(p, dispImg){
   /* clip vertices that would land outside the building (reliefs reach 7 m, rooms are smaller) */
   var th = -p.yaw * Math.PI / 180, cs = Math.cos(th), sn = Math.sin(th), inside = [];
   for (var q = 0; q < Z.length; q++){
-    var lx = pos[q * 3], lz = pos[q * 3 + 2], wx = p.x + lx * cs + lz * sn, wz = p.z - lx * sn + lz * cs, okk = false;
+    var lx = pos[q * 3], lz = pos[q * 3 + 2], wy = EYE + pos[q * 3 + 1], wx = p.x + lx * cs + lz * sn, wz = p.z - lx * sn + lz * cs, okk = false;
+    if (wy < -0.1 || wy > 2.85) { inside.push(false); continue; }
     for (var rr = 0; rr < DATA.rooms.length && !okk; rr++){ var R = DATA.rooms[rr]; if (wx > R.x - 0.3 && wx < R.x + R.w + 0.3 && wz > R.z - 0.3 && wz < R.z + R.d + 0.3) okk = true; }
     inside.push(okk);
   }
@@ -251,7 +251,7 @@ function buildRelief(p, dispImg){
   geo.setIndex(idx);
   var mat = new THREE.MeshBasicMaterial({ map: texture(p.img.orig), side: THREE.DoubleSide, transparent: true });
   var mesh = new THREE.Mesh(geo, mat); mesh.userData.name = p.label; mesh.userData.photo = p;
-  var BZ = 7.2, back = new THREE.Mesh(new THREE.PlaneGeometry(SRC_W * BZ / focal, SRC_H * BZ / focal), new THREE.MeshBasicMaterial({ map: texture(p.img.orig), transparent: true }));
+  var BZ = 1.6, back = new THREE.Mesh(new THREE.PlaneGeometry(SRC_W * BZ / focal, SRC_H * BZ / focal), new THREE.MeshBasicMaterial({ map: texture(p.img.orig), transparent: true }));
   back.position.z = -BZ;
   var grp = new THREE.Group(); grp.add(mesh); grp.add(back); grp.position.set(p.x, EYE, p.z); grp.rotation.y = -p.yaw * Math.PI / 180;
   scene.add(grp); pickables.push(mesh);
@@ -451,16 +451,13 @@ function updateVisibility(){
     var o = 1, ob = 0;
     if (state.mode === 'walk'){
       var d = Math.hypot(r.p.x - cam.pos.x, r.p.z - cam.pos.z);
-      if (i === ns.i){ o = 1; ob = Math.max(0, 1 - d / 1.2); }
-      else { o = Math.max(0, Math.min(1, (ns.d - 0.35) / 0.9)); }
+      if (i === ns.i){ ob = Math.max(0, 1 - d / 1.2); }
     }
     r.mesh.material.opacity = o; r.mesh.visible = o > 0.02; r.mesh.renderOrder = i === ns.i ? 2 : 1;
     r.back.material.opacity = ob; r.back.visible = ob > 0.02; r.back.renderOrder = 0;
   });
   /* the guessed shell fades out while standing on a photo spot, so it never pokes through the photo */
-  var sh = state.mode === 'walk' ? Math.max(0, Math.min(1, (ns.d - 0.35) / 0.9)) : 1;
-  shellMats.forEach(function(m){ m.opacity = sh; });
-  shell.children.forEach(function(o){ if (o.userData.ceiling) o.visible = state.mode === 'walk' && sh > 0.02; else o.visible = sh > 0.02; });
+  shell.children.forEach(function(o){ if (o.userData.ceiling) o.visible = state.mode === 'walk'; });
 }
 function frame(now){
   tick(now); applyCamera(); updateVisibility(); renderer.render(scene, camera);
