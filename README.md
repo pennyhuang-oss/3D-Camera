@@ -1,5 +1,7 @@
 # Tarsier 3D 相機 → AI 空間應用 POC
 
+注意事項與限制整理在 [NOTES.md](NOTES.md)。
+
 測試 Visinse Tarsier（VR180 立體相機）拍的照片能不能拿來做：量尺寸、深度輔助的 AI 改裝潢、預售屋展示。
 
 ## 成品長什麼樣
