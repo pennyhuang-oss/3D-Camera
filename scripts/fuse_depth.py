@@ -34,7 +34,7 @@ def main():
     # 場景尺度參考：稀疏點到相機的中位距離
     pts3 = np.array([p.xyz for p in rec.points3D.values()])
     centers = np.array([pose_of(im)[2] for im in imgs])
-    med_depth = np.median(np.linalg.norm(pts3[:, None, :][:, :1] - centers.mean(0), axis=-1))
+    med_depth = float(np.median(np.linalg.norm(pts3[:, None, :] - centers[None, ::10, :], axis=2).min(1)))
     print(f'已定位 {len(imgs)} 張，稀疏點 {len(pts3)}，場景中位距離(任意單位) {med_depth:.3f}')
     all_xyz, all_rgb = [], []
     sg = cv2.StereoSGBM_create(minDisparity=0, numDisparities=128, blockSize=5, P1=8 * 3 * 25, P2=32 * 3 * 25,
@@ -43,12 +43,15 @@ def main():
     for key, seq in groups.items():
         for i in range(0, len(seq), a.step):
             im = seq[i]; R1, t1, C1 = pose_of(im)
-            # 挑基線約為場景中位距離 4%～12% 的鄰居
-            best = None
-            for j in range(i + 1, min(i + 12, len(seq))):
-                C2 = pose_of(seq[j])[2]; b = np.linalg.norm(C2 - C1) / med_depth
-                if 0.04 <= b <= 0.12: best = seq[j]; break
-                if b > 0.12: break
+            # 挑鄰居：基線約場景距離 1.5%～6%、旋轉小於 10°、且移動方向與視線夾角大（橫向基線才能做立體匹配）
+            best = None; x1 = R1.T @ np.array([1.0, 0, 0])
+            for j in range(i + 1, min(i + 10, len(seq))):
+                R2_, t2_, C2 = pose_of(seq[j]); bvec = C2 - C1; b = np.linalg.norm(bvec) / med_depth
+                if b < 0.015: continue
+                if b > 0.06: break
+                rot = math.degrees(math.acos(min(1, max(-1, (np.trace(R2_ @ R1.T) - 1) / 2))))
+                if rot > 12: break
+                if abs(np.dot(bvec / np.linalg.norm(bvec), x1)) > 0.7: best = seq[j]; break
             if best is None: continue
             R2, t2, C2 = pose_of(best)
             R = R2 @ R1.T; t = t2 - R @ t1     # cam1 → cam2

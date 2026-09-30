@@ -9,14 +9,16 @@ import pycolmap
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('images'); ap.add_argument('out'); ap.add_argument('--overlap', type=int, default=30)
+    ap.add_argument('images'); ap.add_argument('out'); ap.add_argument('--overlap', type=int, default=30); ap.add_argument('--refine', action='store_true', help='用 RADIAL 模型並讓 COLMAP 微調焦距與畸變（投影假設不準時用）')
     a = ap.parse_args()
     images, out = pathlib.Path(a.images), pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
     db = out / 'database.db'
     if db.exists(): db.unlink()
     model, W, H, fx, fy, cx, cy = (images / 'camera.txt').read_text().split()
     t0 = time.time()
-    reader = pycolmap.ImageReaderOptions(camera_model=model, camera_params=f'{fx},{fy},{cx},{cy}')
+    if a.refine: model, params = 'RADIAL', f'{fx},{cx},{cy},0,0'
+    else: params = f'{fx},{fy},{cx},{cy}'
+    reader = pycolmap.ImageReaderOptions(camera_model=model, camera_params=params)
     ext = pycolmap.FeatureExtractionOptions(); ext.num_threads = 4; ext.use_gpu = False; ext.sift.max_num_features = 4000
     pycolmap.extract_features(str(db), str(images), camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader,
                               extraction_options=ext, device=pycolmap.Device.cpu)
@@ -26,7 +28,7 @@ def main():
     pycolmap.match_sequential(str(db), matching_options=mo, pairing_options=pair, device=pycolmap.Device.cpu)
     print(f'匹配完成 {time.time()-t0:.0f}s', flush=True)
     sparse = out / 'sparse'; sparse.mkdir(exist_ok=True)
-    opts = pycolmap.IncrementalPipelineOptions(); opts.ba_refine_focal_length = False; opts.ba_refine_extra_params = False
+    opts = pycolmap.IncrementalPipelineOptions(); opts.ba_refine_focal_length = a.refine; opts.ba_refine_extra_params = a.refine
     recs = pycolmap.incremental_mapping(str(db), str(images), str(sparse), options=opts)
     print(f'建圖完成 {time.time()-t0:.0f}s，模型數 {len(recs)}', flush=True)
     for k, r in recs.items():
