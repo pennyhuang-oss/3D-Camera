@@ -55,9 +55,9 @@ def main():
             I1 = cv2.imread(str(pathlib.Path(a.images) / im.name)); I2 = cv2.imread(str(pathlib.Path(a.images) / best.name))
             if I1 is None or I2 is None: continue
             h, w = I1.shape[:2]
-            R1r, R2r, P1, P2, Q, _, _ = cv2.stereoRectify(K, None, K, None, (w, h), R, t, alpha=0)
-            m1x, m1y = cv2.initUndistortRectifyMap(K, None, R1r, P1, (w, h), cv2.CV_32FC1)
-            m2x, m2y = cv2.initUndistortRectifyMap(K, None, R2r, P2, (w, h), cv2.CV_32FC1)
+            D = np.zeros(5); R1r, R2r, P1, P2, Q, _, _ = cv2.stereoRectify(K, D, K, D, (w, h), R, t.reshape(3, 1), alpha=0)
+            m1x, m1y = cv2.initUndistortRectifyMap(K, D, R1r, P1, (w, h), cv2.CV_32FC1)
+            m2x, m2y = cv2.initUndistortRectifyMap(K, D, R2r, P2, (w, h), cv2.CV_32FC1)
             r1 = cv2.remap(I1, m1x, m1y, cv2.INTER_LINEAR); r2 = cv2.remap(I2, m2x, m2y, cv2.INTER_LINEAR)
             g1, g2 = cv2.cvtColor(r1, cv2.COLOR_BGR2GRAY), cv2.cvtColor(r2, cv2.COLOR_BGR2GRAY)
             disp = sg.compute(g1, g2).astype(np.float32) / 16.0
