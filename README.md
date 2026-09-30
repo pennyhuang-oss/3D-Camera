@@ -66,3 +66,22 @@ python scripts/crop_textures.py <工作資料夾>      # 先從照片裁材質
 python scripts/build_model.py <工作資料夾> out/model.html
 ```
 家具位置在 `scripts/model_template.html` 的 furniture 區塊，房間與拍攝點在 `scripts/build_walk.py`。
+
+## 影片 → 3D 重建
+### 在有 NVIDIA 顯卡的 Windows 電腦上（推薦，用 Postshot 做 Gaussian Splatting）
+```
+pip install -r requirements.txt
+python scripts/video_to_frames.py 影片.mp4 work\frames --fps 3
+python scripts/vr180_to_pinhole.py work\frames work\pin --yaws=-55,0,55 --hfov 90 --size 1536x1152
+```
+把 `work\pin` 整個資料夾拖進 Postshot（jawset.com）→ Camera 選 Pinhole → Start。完成後 Export .ply。
+
+### 沒有 GPU（CPU 版，出點雲）
+```
+python scripts/video_to_frames.py 影片.mp4 work/frames --fps 3
+python scripts/vr180_to_pinhole.py work/frames work/pin --yaws=-55,0,55 --hfov 90 --size 1024x768
+python scripts/colmap_poses.py work/pin work/colmap            # 需要 pip install pycolmap，約 15 分鐘
+python scripts/fuse_depth.py work/pin work/colmap/sparse/0 work/cloud.ply   # 需要 pip install open3d
+python scripts/build_cloud_page.py work/cloud.ply work/site    # 產生 index.html + cloud.bin
+```
+拍攝要點：右眼不能被手擋到（這次影片右眼全程被擋，只能用左眼）；慢走、繞牆、走道也要拍、燈全開。
