@@ -39,7 +39,12 @@ header .sub{color:var(--muted);font-size:12px}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px}
 #viewer{position:relative;min-width:0;background:#101214;overflow:hidden;display:grid;place-items:center}
 #stage{position:relative;max-width:100%;max-height:100%;aspect-ratio:16/9;width:100%;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
-#stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+#zoomer{position:absolute;inset:0;transform-origin:0 0;will-change:transform}
+#stage img,#gl{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+#gl{z-index:3;display:none}
+#stage.parallax #gl{display:block}
+#stage.parallax #img-orig,#stage.parallax #img-styled{visibility:hidden}
+#stage.panning{cursor:grabbing}
 #img-styled{transition:opacity .35s ease}
 #img-orig{clip-path:inset(0 0 0 0)}
 #stage.compare #img-orig{z-index:2}
@@ -93,23 +98,27 @@ details b{color:var(--fg);font-weight:500}
       <div class="sub">左眼照片 + AI 改裝潢 + 立體深度量測</div>
     </div>
     <div class="spacer"></div>
+    <button id="parallax-btn" class="btn" aria-pressed="false">立體視角</button>
     <button id="compare-btn" class="btn" aria-pressed="false">前後對照</button>
     <button id="measure-btn" class="btn" aria-pressed="false">量測</button>
   </header>
   <main>
     <div id="viewer">
       <div id="stage">
-        <img id="img-styled" alt="AI 改裝潢後的空間">
-        <img id="img-orig" alt="Tarsier 拍攝的原始照片">
-        <div id="divider"></div>
-        <div id="overlay"></div>
+        <div id="zoomer">
+          <img id="img-styled" alt="AI 改裝潢後的空間">
+          <img id="img-orig" alt="Tarsier 拍攝的原始照片">
+          <canvas id="gl"></canvas>
+          <div id="divider"></div>
+          <div id="overlay"></div>
+        </div>
       </div>
       <div class="hud tl">
         <span class="pill" id="hud-room">走廊 · 北歐</span>
         <span class="pill measure-on" id="hud-measure" hidden>量測中：點選第 1 點</span>
       </div>
       <div class="hud tr"><span class="pill tag">實拍照片，AI 修圖為示意</span></div>
-      <div class="hud bl"><span id="hint">點右側按鈕切換空間與風格 · 「前後對照」可拖曳分隔線</span></div>
+      <div class="hud bl"><span id="hint">滾輪或雙指縮放 · 放大後拖曳移動 · 「立體視角」拖曳可微幅改變視角</span></div>
     </div>
     <aside id="panel">
       <div class="sec">
@@ -145,7 +154,8 @@ details b{color:var(--fg);font-weight:500}
             <li><b>照片</b>：Tarsier 實拍，未修。</li>
             <li><b>風格切換</b>：真的 AI 產圖（GPT Image），每張約 1 分鐘。家具形狀是 AI 決定的，尺寸不保證合理。</li>
             <li><b>量測</b>：真的用左右眼視差算，但焦距與鏡頭間距是估計值，白牆與遠處誤差大。</li>
-            <li><b>環顧旋轉</b>：這批是「照片格式」，視角固定，不能旋轉；要旋轉需改拍 VR 格式。</li>
+            <li><b>立體視角</b>：用左右眼算出的深度把照片依遠近位移，只能微幅偏移，不是真的走動。</li>
+            <li><b>環顧旋轉</b>：這批是「照片格式」，視角固定，不能轉頭；要轉頭需改拍 VR 格式，要走動需多點位 3D 重建。</li>
           </ul>
         </details>
       </div>
@@ -159,8 +169,8 @@ details b{color:var(--fg);font-weight:500}
 var DATA = /*__DATA__*/null;
 if (!DATA) return;
 var $ = function(s){ return document.querySelector(s); };
-var state = { room: 'hall', style: 'nordic', compare: false, measuring: false, split: 0.5 };
-var stage = $('#stage'), imgS = $('#img-styled'), imgO = $('#img-orig'), divider = $('#divider'), overlay = $('#overlay');
+var state = { room: 'hall', style: 'nordic', compare: false, measuring: false, split: 0.5, zoom: 1, px: 0, py: 0, parallax: false };
+var stage = $('#stage'), zoomer = $('#zoomer'), imgS = $('#img-styled'), imgO = $('#img-orig'), divider = $('#divider'), overlay = $('#overlay'), glc = $('#gl');
 
 /* ---- depth lookup from the 480x270 disparity PNG (pixel value = disparity px * 2, at 1920 px width) ---- */
 var FOV = 100, BASELINE = 0.065, SRC_W = 1920, SRC_H = 1080;
@@ -172,7 +182,10 @@ function loadDisp(room){
   im.onload = function(){
     var c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
     var g = c.getContext('2d'); g.drawImage(im, 0, 0);
-    dispData[room] = { w: im.width, h: im.height, px: g.getImageData(0, 0, im.width, im.height).data };
+    var px = g.getImageData(0, 0, im.width, im.height).data, sum = 0;
+    for (var i = 0; i < px.length; i += 4) sum += px[i];
+    dispData[room] = { w: im.width, h: im.height, px: px, mean: sum / (px.length / 4) / 255, img: im };
+    if (state.parallax && room === state.room) glDraw();
   };
   im.src = DATA.disp[room];
 }
@@ -200,6 +213,7 @@ function show(){
   applySplit();
   $('#hud-room').textContent = DATA.rooms[state.room] + ' · ' + DATA.styles[state.style];
   syncChips(); loadDisp(state.room);
+  if (state.parallax) glLoad();
 }
 function applySplit(){
   var p = state.compare && state.style !== 'orig' ? state.split : 0;
@@ -208,22 +222,105 @@ function applySplit(){
   divider.style.left = (p * 100) + '%';
 }
 
-/* ---- pointer: drag divider in compare mode, click to measure ---- */
-var down = null;
+/* ---- zoom / pan ---- */
+function applyZoom(){
+  var W = stage.clientWidth, H = stage.clientHeight, z = state.zoom;
+  state.px = Math.min(0, Math.max(W - W * z, state.px)); state.py = Math.min(0, Math.max(H - H * z, state.py));
+  zoomer.style.transform = 'translate(' + state.px + 'px,' + state.py + 'px) scale(' + z + ')';
+}
+function zoomAt(factor, cx, cy){
+  var r = stage.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+  var nz = Math.max(1, Math.min(4, state.zoom * factor)), k = nz / state.zoom;
+  state.px = x - (x - state.px) * k; state.py = y - (y - state.py) * k; state.zoom = nz; applyZoom();
+}
+stage.addEventListener('wheel', function(e){ e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+
+/* ---- pointer: pan when zoomed, drag divider in compare mode, tilt in parallax mode, click to measure ---- */
+var down = null, pointers = new Map(), pinch = 0;
+function uv(e){ var r = zoomer.getBoundingClientRect(); return { u: clamp((e.clientX - r.left) / r.width), v: clamp((e.clientY - r.top) / r.height) }; }
 stage.addEventListener('pointerdown', function(e){
-  stage.setPointerCapture(e.pointerId);
-  var r = stage.getBoundingClientRect(); down = { x: e.clientX, y: e.clientY, moved: 0, r: r };
-  if (state.compare && !state.measuring){ state.split = clamp((e.clientX - r.left) / r.width); applySplit(); }
+  stage.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2){ var a = Array.from(pointers.values()); pinch = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); down = null; return; }
+  down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0 };
+  if (state.compare && !state.measuring && !state.parallax){ state.split = uv(e).u; applySplit(); }
 });
 stage.addEventListener('pointermove', function(e){
-  if (!down) return; down.moved += Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
-  if (state.compare && !state.measuring){ state.split = clamp((e.clientX - down.r.left) / down.r.width); applySplit(); }
+  if (!pointers.has(e.pointerId)) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2){
+    var a = Array.from(pointers.values()), d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+    if (pinch > 0) zoomAt(d / pinch, (a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2);
+    pinch = d; return;
+  }
+  if (!down) return;
+  var dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
+  down.moved += Math.abs(dx) + Math.abs(dy);
+  if (state.measuring) return;
+  if (state.parallax){ par.ox = Math.max(-1, Math.min(1, par.ox + dx / 160)); par.oy = Math.max(-1, Math.min(1, par.oy + dy / 160)); glDraw(); return; }
+  if (state.compare){ state.split = uv(e).u; applySplit(); return; }
+  if (state.zoom > 1){ state.px += dx; state.py += dy; applyZoom(); stage.classList.add('panning'); }
 });
-stage.addEventListener('pointerup', function(e){
+function up(e){
+  pointers.delete(e.pointerId); if (pointers.size < 2) pinch = 0;
+  stage.classList.remove('panning');
   if (!down) return; var d = down; down = null;
-  if (d.moved < 6 && state.measuring){ addPoint(clamp((e.clientX - d.r.left) / d.r.width), clamp((e.clientY - d.r.top) / d.r.height)); }
-});
+  if (d.moved < 6 && state.measuring){ var p = uv(e); addPoint(p.u, p.v); }
+  if (state.parallax) parEase();
+}
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 function clamp(v){ return Math.max(0, Math.min(1, v)); }
+
+/* ---- parallax: WebGL grid displaced by the disparity map ---- */
+var par = { ox: 0, oy: 0, gl: null, prog: null, n: 0, tex: null, dep: null, anim: null };
+function glInit(){
+  if (par.gl) return true;
+  var gl = glc.getContext('webgl', { antialias: true }); if (!gl) return false;
+  var vs = 'attribute vec2 aUV;uniform sampler2D uDep;uniform vec2 uOff;uniform float uMean;uniform float uK;varying vec2 vUV;' +
+    'void main(){float d=texture2D(uDep,aUV).r;vec2 p=aUV*2.0-1.0;p.y=-p.y;p+=uOff*uK*(d-uMean);vUV=aUV;gl_Position=vec4(p,0.0,1.0);}';
+  var fs = 'precision mediump float;uniform sampler2D uTex;varying vec2 vUV;void main(){gl_FragColor=texture2D(uTex,vUV);}';
+  function sh(t, src){ var s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+  var prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog); gl.useProgram(prog);
+  var GX = 192, GY = 108, verts = [], idx = [];
+  for (var y = 0; y <= GY; y++) for (var x = 0; x <= GX; x++) verts.push(x / GX, y / GY);
+  for (var j = 0; j < GY; j++) for (var i = 0; i < GX; i++){ var a = j * (GX + 1) + i; idx.push(a, a + 1, a + GX + 1, a + 1, a + GX + 2, a + GX + 1); }
+  var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+  var loc = gl.getAttribLocation(prog, 'aUV'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  var ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  par.tex = gl.createTexture(); par.dep = gl.createTexture();
+  [par.tex, par.dep].forEach(function(t){ gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); });
+  gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uDep'), 1);
+  par.gl = gl; par.prog = prog; par.n = idx.length; return true;
+}
+function glLoad(){
+  if (!glInit()) return;
+  var gl = par.gl, src = state.style === 'orig' ? imgO : imgS;
+  function upload(){
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, par.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    var d = dispData[state.room];
+    if (d){ gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, par.dep); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, d.img); }
+    glDraw();
+  }
+  if (src.complete && src.naturalWidth) upload(); else src.onload = upload;
+}
+function glDraw(){
+  if (!par.gl || !state.parallax) return;
+  var gl = par.gl, d = dispData[state.room], W = stage.clientWidth, H = stage.clientHeight;
+  if (glc.width !== W || glc.height !== H){ glc.width = W; glc.height = H; gl.viewport(0, 0, W, H); }
+  gl.uniform2f(gl.getUniformLocation(par.prog, 'uOff'), par.ox, -par.oy);
+  gl.uniform1f(gl.getUniformLocation(par.prog, 'uMean'), d ? d.mean : 0.1);
+  gl.uniform1f(gl.getUniformLocation(par.prog, 'uK'), 0.35);
+  gl.clearColor(0.06, 0.07, 0.08, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawElements(gl.TRIANGLES, par.n, gl.UNSIGNED_SHORT, 0);
+}
+function parEase(){
+  if (par.anim) cancelAnimationFrame(par.anim);
+  (function step(){ par.ox *= 0.85; par.oy *= 0.85; glDraw(); if (Math.abs(par.ox) + Math.abs(par.oy) > 0.005) par.anim = requestAnimationFrame(step); else { par.ox = par.oy = 0; glDraw(); } })();
+}
+function setParallax(on){
+  state.parallax = on; stage.classList.toggle('parallax', on);
+  $('#parallax-btn').setAttribute('aria-pressed', String(on));
+  if (on){ if (!glInit()){ state.parallax = false; stage.classList.remove('parallax'); $('#parallax-btn').setAttribute('aria-pressed', 'false'); $('#hint').textContent = '此瀏覽器不支援 WebGL，無法使用立體視角'; return; } glLoad(); }
+  $('#hint').textContent = on ? '拖曳照片微幅改變視角（近處動得多、遠處動得少）· 放開回正' : '滾輪或雙指縮放 · 放大後拖曳移動 · 「立體視角」拖曳可微幅改變視角';
+}
 
 /* ---- measurement ---- */
 var measures = [], pending = null;
@@ -262,7 +359,7 @@ function relayout(){
     m.line.style.width = Math.hypot(dx, dy) + 'px'; m.line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
   });
 }
-window.addEventListener('resize', relayout);
+window.addEventListener('resize', function(){ relayout(); applyZoom(); glDraw(); });
 $('#known').addEventListener('change', function(e){
   var here = measures.filter(function(m){ return m.room === state.room; }); var k = parseFloat(e.target.value);
   if (!here.length || !(k > 0)) return;
@@ -298,6 +395,7 @@ function syncChips(){
 chips('#rooms', DATA.rooms, state.room, function(k){ state.room = k; show(); render(); });
 chips('#styles', DATA.styles, state.style, function(k){ state.style = k; show(); });
 $('#compare-btn').addEventListener('click', function(){ state.compare = !state.compare; show(); });
+$('#parallax-btn').addEventListener('click', function(){ setParallax(!state.parallax); });
 $('#measure-btn').addEventListener('click', function(){ setMeasuring(!state.measuring); });
 $('#measure-btn2').addEventListener('click', function(){ setMeasuring(!state.measuring); });
 $('#measure-clear').addEventListener('click', clearAll);
