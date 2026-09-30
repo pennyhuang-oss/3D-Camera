@@ -1,0 +1,42 @@
+# Tarsier 3D 相機 → AI 空間應用 POC
+
+測試 Visinse Tarsier（VR180 立體相機）拍的照片能不能拿來做：量尺寸、深度輔助的 AI 改裝潢、預售屋展示。
+
+## 成品長什麼樣
+互動示意（合成場景，非實拍）：https://claude.ai/artifact/D6KVm3TdgDXVLWwW1Pe2Ug
+
+## 照片
+用「照片格式」（左右並排，3840×1080，每眼 1920×1080）。樣本放在
+https://github.com/vincentchiu-insightsoftware/3D-Camera/tree/main/Photos
+
+## 安裝
+```
+pip install -r requirements.txt
+```
+
+## 流程
+```
+# 1. 拆左右眼
+python scripts/split_eyes.py Photos out/eyes
+
+# 2. 算深度（每張輸出 _depth.jpg 熱圖、_disp.npy 視差、_meta.json 檢查數據）
+python scripts/stereo_depth.py Photos out/depth
+
+# 3. 量兩點距離（座標從左眼照片讀）
+python scripts/measure.py out/depth/photoXXX_disp.npy 850 620 1010 620
+
+# 3a. 先用已知長度校正一次，例如門框寬 0.90 m
+python scripts/measure.py out/depth/photoXXX_disp.npy 850 620 1010 620 --known 0.90
+#    之後量測帶上印出來的 --scale
+```
+
+## 第一批照片（辦公室 13 張）的結果
+- 左右眼垂直偏移穩定在約 2 px：出廠校正可用，不用自己標定。
+- 近景（1～6 m）深度可用，遠景（>8 m）視差只剩幾個像素，深度粗糙。
+- 後半的照片較糊（手持、光線不足），量測用的照片請上腳架。
+- 天花板燈、窗戶過曝處算不出深度。
+
+## 已知限制
+- 目前用傳統 SGBM，白牆等無紋理區域會有破洞；換 AI 立體模型（FoundationStereo、RAFT-Stereo）可改善，需要 GPU。
+- 焦距與基線是估計值（--fov、--baseline），公尺數要經 `--known` 校正後才可信。
+- 這是 POC，還沒接 AI 修圖流程。
