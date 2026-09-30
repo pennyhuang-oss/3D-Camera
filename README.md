@@ -58,3 +58,10 @@ python scripts/build_preview.py <工作資料夾> out/preview.html
 ```
 python scripts/build_walk.py <工作資料夾> out/walk.html
 ```
+
+## 3D 示意模型版（推薦給客戶看的形態）
+依 13 張實拍照片手動建模（格局、家具、材質為估計），可走動、俯視、切換風格；在每個拍攝點按「對照實拍」可把照片疊在模型上比對。
+```
+python scripts/build_model.py <工作資料夾> out/model.html
+```
+家具位置在 `scripts/model_template.html` 的 furniture 區塊，房間與拍攝點在 `scripts/build_walk.py`。
