@@ -140,7 +140,7 @@ details b{color:var(--fg);font-weight:500}
           <ul>
             <li><b>照片與深度</b>：真的。每張照片用左右眼視差算出深度，做成有前後起伏的浮雕。</li>
             <li><b>房間位置、大小、走道</b>：猜的。照片之間沒有重疊，電腦無法算出相對位置，格局是依時間順序和內容手動排的，可在設定檔調整。</li>
-            <li><b>牆面與地板骨架</b>：補的。用來把 13 張照片接成一個空間，不是拍到的。</li>
+            <li><b>牆面、地板、天花板</b>：補的。依照片裡的材質做成示意骨架，把 13 張照片接成一個空間，不是拍到的。</li>
             <li><b>離開拍攝點後的畫面</b>：會拉伸、破洞，因為只有一個視角的資料。要做到任何位置都完整，需要沿路密集拍攝後做 3D 重建。</li>
           </ul>
         </details>
@@ -168,34 +168,45 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
 var scene = new THREE.Scene(); scene.background = new THREE.Color(0x101214);
 var camera = new THREE.PerspectiveCamera(80, 1, 0.05, 200);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.0));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 0.9));
 
 /* bounds of the whole plan */
 var B = { x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9 };
 DATA.rooms.forEach(function(r){ B.x0 = Math.min(B.x0, r.x); B.z0 = Math.min(B.z0, r.z); B.x1 = Math.max(B.x1, r.x + r.w); B.z1 = Math.max(B.z1, r.z + r.d); });
 var center = new THREE.Vector3((B.x0 + B.x1) / 2, 1, (B.z0 + B.z1) / 2);
 
-/* ---------- room shell (guessed layout) ---------- */
+/* ---------- room shell (guessed layout, styled like the photographed office) ---------- */
+function mkTex(draw, w, h, rx, ry){ var c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t; }
+function floorTex(w, d){ return mkTex(function(g, W, H){ g.fillStyle = '#9a9c9e'; g.fillRect(0, 0, W, H);
+  for (var k = 0; k < 7000; k++){ g.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '0,0,0' : '255,255,255') + ',' + (0.02 + Math.random() * 0.08).toFixed(2) + ')'; g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 5, 1 + Math.random() * 5); }
+  g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 2; g.strokeRect(1, 1, W / 2 - 2, H / 2 - 2); g.strokeRect(W / 2 + 1, H / 2 + 1, W / 2 - 2, H / 2 - 2); g.strokeRect(W / 2 + 1, 1, W / 2 - 2, H / 2 - 2); g.strokeRect(1, H / 2 + 1, W / 2 - 2, H / 2 - 2); }, 512, 512, w / 1.2, d / 1.2); }
+function ceilTex(w, d){ return mkTex(function(g, W, H){ g.fillStyle = '#f1f1ee'; g.fillRect(0, 0, W, H); g.strokeStyle = 'rgba(0,0,0,0.08)'; g.lineWidth = 1;
+  for (var i = 0; i <= 4; i++){ g.beginPath(); g.moveTo(i * W / 4, 0); g.lineTo(i * W / 4, H); g.moveTo(0, i * H / 4); g.lineTo(W, i * H / 4); g.stroke(); }
+  g.fillStyle = '#ffffff'; g.fillRect(W * 0.28, H * 0.28, W * 0.44, H * 0.44); g.fillStyle = 'rgba(255,255,240,0.9)'; g.fillRect(W * 0.3, H * 0.3, W * 0.4, H * 0.4); }, 512, 512, w / 2.4, d / 2.4); }
 var shell = new THREE.Group(); scene.add(shell);
-var floorMat = new THREE.MeshLambertMaterial({ color: 0x3a3d42, transparent: true });
-var wallMat = new THREE.MeshLambertMaterial({ color: 0xd9d6cf, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
-var edgeMat = new THREE.LineBasicMaterial({ color: 0x8a8f96 });
+var wallMat = new THREE.MeshLambertMaterial({ color: 0xe6e4df, side: THREE.DoubleSide });
+var baseMat = new THREE.MeshLambertMaterial({ color: 0xcfcbc4 });
 var pickables = [];
+var shellMats = [wallMat, baseMat];
 DATA.rooms.forEach(function(r){
-  var f = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), floorMat);
-  f.rotation.x = -Math.PI / 2; f.position.set(r.x + r.w / 2, 0, r.z + r.d / 2); f.userData.name = r.name + '地板'; shell.add(f); pickables.push(f);
-  var pts = [[r.x, r.z], [r.x + r.w, r.z], [r.x + r.w, r.z + r.d], [r.x, r.z + r.d]];
-  for (var i = 0; i < 4; i++){
-    var a = pts[i], b = pts[(i + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    var w = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.8), wallMat);
-    w.position.set((a[0] + b[0]) / 2, 1.4, (a[1] + b[1]) / 2); w.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]) + Math.PI / 2; shell.add(w);
-    var g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a[0], 0.01, a[1]), new THREE.Vector3(b[0], 0.01, b[1]), new THREE.Vector3(b[0], 2.8, b[1]), new THREE.Vector3(a[0], 2.8, a[1]), new THREE.Vector3(a[0], 0.01, a[1])]);
-    shell.add(new THREE.Line(g, edgeMat));
-  }
+  var fm = new THREE.MeshLambertMaterial({ map: floorTex(r.w, r.d) }), cm = new THREE.MeshBasicMaterial({ map: ceilTex(r.w, r.d) }); shellMats.push(fm, cm);
+  var f = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), fm); f.rotation.x = -Math.PI / 2; f.position.set(r.x + r.w / 2, 0, r.z + r.d / 2); f.userData.name = r.name + '地板'; shell.add(f); pickables.push(f);
+  var c = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), cm); c.rotation.x = Math.PI / 2; c.position.set(r.x + r.w / 2, 2.8, r.z + r.d / 2); c.userData.ceiling = true; shell.add(c);
+  var sides = { N: [[r.x, r.z], [r.x + r.w, r.z]], E: [[r.x + r.w, r.z], [r.x + r.w, r.z + r.d]], S: [[r.x + r.w, r.z + r.d], [r.x, r.z + r.d]], W: [[r.x, r.z + r.d], [r.x, r.z]] };
+  Object.keys(sides).forEach(function(k){
+    var a = sides[k][0], b = sides[k][1], len = Math.hypot(b[0] - a[0], b[1] - a[1]), open = (r.open || '').indexOf(k) >= 0;
+    var ang = Math.atan2(b[0] - a[0], b[1] - a[1]) + Math.PI / 2, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    if (open){ /* header above a wide opening, plus short piers at both ends */
+      var hd = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.5), wallMat); hd.position.set(mx, 2.55, mz); hd.rotation.y = ang; shell.add(hd);
+      [0.12, 0.88].forEach(function(t){ var px = a[0] + (b[0] - a[0]) * t, pz = a[1] + (b[1] - a[1]) * t; var pier = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(0.9, len * 0.2), 2.3), wallMat); pier.position.set(px, 1.15, pz); pier.rotation.y = ang; shell.add(pier); });
+      return;
+    }
+    var w = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.8), wallMat); w.position.set(mx, 1.4, mz); w.rotation.y = ang; w.userData.name = r.name + '牆'; shell.add(w); pickables.push(w);
+    var bb = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.1), baseMat); bb.position.set(mx, 0.05, mz); bb.rotation.y = ang; shell.add(bb);
+  });
 });
-var grid = new THREE.GridHelper(Math.max(B.x1 - B.x0, B.z1 - B.z0) + 4, Math.round(Math.max(B.x1 - B.x0, B.z1 - B.z0)) + 4, 0x2a2d32, 0x2a2d32);
-grid.position.set(center.x, 0.005, center.z); scene.add(grid);
-
+shellMats.forEach(function(m){ m.transparent = true; });
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 /* ---------- photo reliefs ---------- */
 var reliefs = [], spotLabels = [], texCache = {};
 function loadImg(src){ return new Promise(function(res){ var im = new Image(); im.onload = function(){ res(im); }; im.src = src; }); }
@@ -216,9 +227,17 @@ function buildRelief(p, dispImg){
     var d = Math.max(3, s / n / 2), z = Math.min(7, Math.max(0.5, focal * BASELINE / d));
     Z.push(z); pos.push((u - 0.5) * SRC_W * z / focal, -(v - 0.5) * SRC_H * z / focal, -z); uv.push(u, 1 - v);
   }
+  /* clip vertices that would land outside the building (reliefs reach 7 m, rooms are smaller) */
+  var th = -p.yaw * Math.PI / 180, cs = Math.cos(th), sn = Math.sin(th), inside = [];
+  for (var q = 0; q < Z.length; q++){
+    var lx = pos[q * 3], lz = pos[q * 3 + 2], wx = p.x + lx * cs + lz * sn, wz = p.z - lx * sn + lz * cs, okk = false;
+    for (var rr = 0; rr < DATA.rooms.length && !okk; rr++){ var R = DATA.rooms[rr]; if (wx > R.x - 0.3 && wx < R.x + R.w + 0.3 && wz > R.z - 0.3 && wz < R.z + R.d + 0.3) okk = true; }
+    inside.push(okk);
+  }
   var idx = [];
   function edge(a, b){ var dx = pos[a*3]-pos[b*3], dy = pos[a*3+1]-pos[b*3+1], dz = pos[a*3+2]-pos[b*3+2]; return Math.sqrt(dx*dx+dy*dy+dz*dz); }
   function ok(a, b, c2){
+    if (!inside[a] || !inside[b] || !inside[c2]) return false;
     var lo = Math.min(Z[a], Z[b], Z[c2]), hi = Math.max(Z[a], Z[b], Z[c2]); if (hi / lo > 1.25) return false;
     var lim = Math.max(0.3, 4 * lo * SRC_W / focal / GX); return edge(a, b) < lim && edge(b, c2) < lim && edge(a, c2) < lim;
   }
@@ -433,14 +452,15 @@ function updateVisibility(){
     if (state.mode === 'walk'){
       var d = Math.hypot(r.p.x - cam.pos.x, r.p.z - cam.pos.z);
       if (i === ns.i){ o = 1; ob = Math.max(0, 1 - d / 1.2); }
-      else { o = Math.min(Math.max(0, (ns.d - 0.3) / 1.5), Math.max(0, 1 - (d - 2.0) / 2.5)); }
+      else { o = Math.max(0, Math.min(1, (ns.d - 0.35) / 0.9)); }
     }
     r.mesh.material.opacity = o; r.mesh.visible = o > 0.02; r.mesh.renderOrder = i === ns.i ? 2 : 1;
     r.back.material.opacity = ob; r.back.visible = ob > 0.02; r.back.renderOrder = 0;
   });
   /* the guessed shell fades out while standing on a photo spot, so it never pokes through the photo */
-  var sh = state.mode === 'walk' ? Math.max(0, Math.min(1, (ns.d - 0.3) / 1.5)) : 1;
-  floorMat.opacity = sh; wallMat.opacity = 0.22 * sh; edgeMat.opacity = sh; edgeMat.transparent = true; grid.visible = sh > 0.05; spotRoot.visible = true;
+  var sh = state.mode === 'walk' ? Math.max(0, Math.min(1, (ns.d - 0.35) / 0.9)) : 1;
+  shellMats.forEach(function(m){ m.opacity = sh; });
+  shell.children.forEach(function(o){ if (o.userData.ceiling) o.visible = state.mode === 'walk' && sh > 0.02; else o.visible = sh > 0.02; });
 }
 function frame(now){
   tick(now); applyCamera(); updateVisibility(); renderer.render(scene, camera);
