@@ -40,3 +40,12 @@ python scripts/measure.py out/depth/photoXXX_disp.npy 850 620 1010 620 --known 0
 - 目前用傳統 SGBM，白牆等無紋理區域會有破洞；換 AI 立體模型（FoundationStereo、RAFT-Stereo）可改善，需要 GPU。
 - 焦距與基線是估計值（--fov、--baseline），公尺數要經 `--known` 校正後才可信。
 - 這是 POC，還沒接 AI 修圖流程。
+
+## 實拍版展示網頁
+用 3 張左眼照片各產 3 種風格（GPT Image，透過 Higgsfield），加上視差圖做成可切換、可對照、可量測的頁面：
+https://claude.ai/artifact/（見對話中的連結）
+
+```
+python scripts/build_preview.py <工作資料夾> out/preview.html
+```
+工作資料夾需有 `<room>.jpg`、`gen/<room>_<style>.png`、`depth/*_disp.npy`，對應表在 `scripts/build_preview.py` 開頭。
