@@ -16,7 +16,9 @@ def main(work, out_html):
     rooms = [dict(r, accent=ACCENT.get(r['name'], '')) for r in bw.ROOMS]
     photos = [{'id': stem, 'label': label, 'x': x, 'z': z, 'yaw': yaw, 'img': {'orig': bw.b64jpg(work / 'eyes' / 'left' / f'{stem}.jpg')}}
               for stem, label, x, z, yaw in bw.PHOTOS]
-    data = json.dumps({'rooms': rooms, 'photos': photos, 'styles': STYLES, 'eye': 1.45}, ensure_ascii=False)
+    tex_file = work / 'tex_b64.json'   # 由 crop_textures.py 產生：從照片裁下的材質
+    tex = json.loads(tex_file.read_text()) if tex_file.exists() else {}
+    data = json.dumps({'rooms': rooms, 'photos': photos, 'styles': STYLES, 'eye': 1.45, 'tex': tex}, ensure_ascii=False)
     tpl = (pathlib.Path(__file__).parent / 'model_template.html').read_text(encoding='utf-8')
     pathlib.Path(out_html).write_text(tpl.replace('/*__DATA__*/null', data), encoding='utf-8')
     print(f'寫出 {out_html}，{(len(tpl) + len(data)) / 1e6:.1f} MB')

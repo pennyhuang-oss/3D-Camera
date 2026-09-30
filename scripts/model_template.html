@@ -146,6 +146,7 @@ details b{color:var(--fg);font-weight:500}
           <ul>
             <li><b>模型</b>：全部手動建的，格局、家具位置與尺寸依 13 張實拍照片估計，不是掃描出來的。</li>
             <li><b>對照實拍</b>：真的照片。疊在模型上可以看出哪裡建得像、哪裡差很多。</li>
+            <li><b>材質</b>：「原始」風格的地板、牆面、木紋、櫃子、紙箱、沙發、地毯、百葉都是從實拍照片裁下來貼上的。</li>
             <li><b>風格切換</b>：即時換材質，示意 AI 改裝潢後的效果；真正的 AI 修圖版見另一個頁面。</li>
             <li><b>量測</b>：量模型，不是量真實空間。真實尺寸要靠相機深度並校正後才有。</li>
             <li><b>要變成真的</b>：沿路密集拍攝後做 3D 重建，就能用真實資料取代這個手建模型。</li>
@@ -226,9 +227,13 @@ var roles = { desk: '#f4f4f2', frame: '#9ea3a8', chair: '#2b2d31', chairMesh: '#
               sofa: '#efe9df', fabric: '#c9c3b8', metal: '#3a3d42', chrome: '#c0c4c8', screen: '#15171a', bezel: '#f2f2f2', glass: '#cfe3ee', blind: '#e9e7e2', red: '#c8312f',
               leaf: '#4f7d4a', pot: '#f0eee9', paper: '#fbfaf6', rug: '#e5dccf', black: '#1a1a1a', pink: '#e9a3b8', blue: '#7fb2d6', partition: '#eceae5', tvWall: '#2a2c30' };
 var M = {}; Object.keys(roles).forEach(function(k){ M[k] = new THREE.MeshLambertMaterial({ color: new THREE.Color(roles[k]) }); });
+/* material swatches cropped from the photos */
+var T = {}; Object.keys(DATA.tex || {}).forEach(function(k){ var t = new THREE.TextureLoader().load(DATA.tex[k]); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; T[k] = t; });
+var PHOTO_TEX = { wood: 'wood', cabinet: 'cabinet', cardboard: 'cardboard', sofa: 'sofa', rug: 'rug', chairMesh: 'chair', woodDark: 'door', partition: 'greycab' };
 M.glass = new THREE.MeshLambertMaterial({ color: 0xcfe3ee, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
+M.chairMesh.side = THREE.DoubleSide;
 M.frost = new THREE.MeshLambertMaterial({ color: 0xdfe6ea, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
-M.blind = new THREE.MeshBasicMaterial({ map: mkTex(function(g, W, H){ g.fillStyle = '#e9e7e2'; g.fillRect(0, 0, W, H); for (var i = 0; i < W; i += 12){ g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(i, 0, 2, H); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(i + 6, 0, 3, H); } }, 256, 256) });
+M.blind = new THREE.MeshBasicMaterial({ map: T.blind || null, color: T.blind ? 0xffffff : 0xe9e7e2 });
 M.window = new THREE.MeshBasicMaterial({ color: 0xd8ecf6 });
 var furn = new THREE.Group(); scene.add(furn);
 function box(g, w, h, d, mat, x, y, z, ry, name){ var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x || 0, (y || 0) + h / 2, z || 0); if (ry) m.rotation.y = ry; if (name) m.userData.name = name; g.add(m); pickables.push(m); return m; }
@@ -432,10 +437,12 @@ var STYLES = {
   modern:  { floor: 'tile',   wall: '#e9e9e9', accent: '#4a4d52', roles: { desk: '#2e2f33', chair: '#1f2124', cabinet: '#3b3d42', sofa: '#3b3f45', wood: '#2e2a26', rug: '#7c7f84' } }
 };
 function applyStyle(k){
-  state.style = k; var st = STYLES[k];
-  floorMat.map = FLOORS[st.floor][0]; floorMat.needsUpdate = true;
-  wallMat.color.set(st.wall); accentMat.color.set(st.accent);
-  Object.keys(st.roles).forEach(function(r){ if (M[r]) M[r].color.set(st.roles[r]); });
+  state.style = k; var st = STYLES[k], photo = (k === 'orig');
+  floorMat.map = photo && T.floor ? T.floor : FLOORS[st.floor][0]; floorMat.needsUpdate = true;
+  wallMat.map = photo && T.wall ? T.wall : null; wallMat.color.set(photo && T.wall ? '#ffffff' : st.wall); wallMat.needsUpdate = true;
+  accentMat.map = photo && T.greywall ? T.greywall : null; accentMat.color.set(photo && T.greywall ? '#ffffff' : st.accent); accentMat.needsUpdate = true;
+  Object.keys(roles).forEach(function(r){ M[r].color.set(st.roles[r] || roles[r]); });
+  Object.keys(PHOTO_TEX).forEach(function(r){ var t = T[PHOTO_TEX[r]]; M[r].map = photo && t ? t : null; if (photo && t) M[r].color.set('#ffffff'); M[r].needsUpdate = true; });
   syncUI();
 }
 
