@@ -51,3 +51,10 @@ https://claude.ai/artifact/7ARSiyQ5o51fWUZxeUwP1S
 python scripts/build_preview.py <工作資料夾> out/preview.html
 ```
 工作資料夾需有 `<room>.jpg`、`gen/<room>_<style>.png`、`depth/*_disp.npy`，對應表在 `scripts/build_preview.py` 開頭。
+
+## 連續空間版（13 張全放進同一個 3D 空間）
+每張照片用視差做成深度浮雕，依 `scripts/build_walk.py` 裡猜的平面配置擺進 Three.js 場景，可走動、環顧、俯視。
+房間位置與每張照片的座標、朝向都在該檔案開頭，可直接改。
+```
+python scripts/build_walk.py <工作資料夾> out/walk.html
+```
