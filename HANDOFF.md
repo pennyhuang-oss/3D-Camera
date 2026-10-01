@@ -2,6 +2,14 @@
 
 給本機 Claude Code 工作階段的說明。目標：把 Tarsier 錄的走動影片做成 Gaussian Splatting 場景，讓人可以在裡面自由走動。
 
+## 本機已完成（2026-10-01）
+- 影片改用重拍的第二支 `video2026_09_30_18_02_26.mp4`（114 秒、6144×3072、**兩眼都乾淨**），放在 `D:\3D Camera\老闆辦公室\`。
+- 流程：`video_to_frames.py --fps 3 --width 6144` → `vr180_to_pinhole.py --eye both --size 1536x1152` → `colmap_gpu.py`（COLMAP 4.2.1 CUDA，sequential + loop detection，global_mapper）→ `scale_model.py`（左右眼基線 0.065 m 估計值 → 公尺）→ Brush 0.3.0 訓練 30k 步 → `work\boss.ply`。
+- 結果：2058 張定位 2055 張、單一模型、15.9 萬稀疏點、重投影誤差 1.14 px；Brush 訓練 13 分鐘，.ply 340 MB，已上傳到 3D-Camera 的 boss-office-video Release：https://github.com/vincentchiu-insightsoftware/3D-Camera/releases/download/boss-office-video/boss_office_gaussian_splat_2026-10-01.ply
+- **Postshot 沒用上**：Free 版不能匯出 .ply（Indie 付費）、CLI 是 Studio 付費、限非商業用途。安裝檔在 `C:\Users\Vincent Chiu\tools\Postshot-1.1.69.exe`，要裝得手動接受 EULA。
+- 坑：電腦睡眠會把 COLMAP 暫停（這次停了 16 小時），長時間跑之前先關掉睡眠或用 keep-awake。Git Bash 的 `python` 是 WindowsApps 的空殼，要用 `%LOCALAPPDATA%\Programs\Python\Python312\python.exe`。
+- 尺度：基線 0.065 m 是估計值，模型裡的公尺數請用門寬或桌長再校一次；相機軌跡在三軸的範圍 13.9 / 24.5 / 9.3 m。
+
 ## 背景（30 秒版）
 - 相機：Visinse Tarsier VR180 立體相機。影片是左右並排、每眼 180°×180° 等距柱狀投影，6144×3072、30fps、HEVC。
 - 這段影片（老闆辦公室，92 秒）**右眼全程被手指擋住右上角，只能用左眼**。左眼偶爾也掃到指尖，重建工具會自動忽略。

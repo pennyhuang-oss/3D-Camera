@@ -68,13 +68,24 @@ python scripts/build_model.py <工作資料夾> out/model.html
 家具位置在 `scripts/model_template.html` 的 furniture 區塊，房間與拍攝點在 `scripts/build_walk.py`。
 
 ## 影片 → 3D 重建
-### 在有 NVIDIA 顯卡的 Windows 電腦上（推薦，用 Postshot 做 Gaussian Splatting）
+### 在有 NVIDIA 顯卡的 Windows 電腦上（已驗證：COLMAP GPU 版 + Brush，免費、可商用、輸出 .ply）
+工具（都是免費開源的預編譯版，解壓即用，放在 `C:\Users\<你>\tools`）：
+- COLMAP 4.2.1 CUDA：https://github.com/colmap/colmap/releases （`colmap-x64-windows-cuda.zip`），loop detection 用的字典樹 https://github.com/colmap/colmap/releases/download/3.11.1/vocab_tree_faiss_flickr100K_words32K.bin
+- Brush 0.3.0：https://github.com/ArthurBrussee/brush/releases （`brush-app-x86_64-pc-windows-msvc.zip`）
 ```
-pip install -r requirements.txt
-python scripts/video_to_frames.py 影片.mp4 work\frames --fps 3
-python scripts/vr180_to_pinhole.py work\frames work\pin --yaws=-55,0,55 --hfov 90 --size 1536x1152
+pip install -r requirements.txt pycolmap
+python scripts/video_to_frames.py 影片.mp4 work\frames --fps 3 --width 6144          # 全解析度，每眼 3072×3072
+python scripts/vr180_to_pinhole.py work\frames work\pin --eye both --yaws=-55,0,55 --hfov 90 --size 1536x1152
+python scripts/colmap_gpu.py work\pin work\colmap --colmap <tools>\colmap\bin\colmap.exe --vocab <tools>\colmap\vocab_tree_faiss_flickr100K_words32K.bin
+python scripts/scale_model.py work\colmap\sparse\0 work\scene\sparse\0 --baseline 0.065   # 左右眼基線 → 公尺
+mklink /J work\scene\images work\pin
+<tools>\brush\brush_app.exe work\scene --total-steps 30000 --export-every 30000 --export-path work --export-name boss.ply
 ```
-把 `work\pin` 整個資料夾拖進 Postshot（jawset.com）→ Camera 選 Pinhole → Start。完成後 Export .ply。
+老闆辦公室第二支影片（114 秒、兩眼都乾淨）的實測：343 幀 × 2 眼 × 3 朝向 = 2058 張，RTX 4070 Ti SUPER 上特徵擷取 75 秒、匹配 10 分鐘、全域建圖約 25 分鐘（束調整在 CPU），
+定位 2055/2058 張、重投影誤差 1.14 px；Brush 訓練 30k 步約 13 分鐘，輸出 340 MB 的 .ply。看結果用 SuperSplat（https://playcanvas.com/supersplat/editor）開 .ply。成品：https://github.com/vincentchiu-insightsoftware/3D-Camera/releases/download/boss-office-video/boss_office_gaussian_splat_2026-10-01.ply
+
+**Postshot 的授權**：Free 版可以把影片做成場景、在裡面走動看，但**不能匯出 .ply**（Indie 付費功能）、命令列是 Studio 付費功能、且限非商業用途。要 .ply 走上面的 COLMAP + Brush。
+把 `work\scene`（含 `sparse\0` 與 `images`）拖進 Postshot 也能直接訓練（會跳過它自己的定位）。
 
 ### 沒有 GPU（CPU 版，出點雲）
 ```
@@ -84,4 +95,4 @@ python scripts/colmap_poses.py work/pin work/colmap            # 需要 pip inst
 python scripts/fuse_depth.py work/pin work/colmap/sparse/0 work/cloud.ply   # 需要 pip install open3d
 python scripts/build_cloud_page.py work/cloud.ply work/site    # 產生 index.html + cloud.bin
 ```
-拍攝要點：右眼不能被手擋到（這次影片右眼全程被擋，只能用左眼）；慢走、繞牆、走道也要拍、燈全開。
+拍攝要點：右眼不能被手擋到（第一支影片右眼全程被擋，只能用左眼；第二支重拍後兩眼可用，才有辦法用基線定公尺尺度）；慢走、繞牆、走道也要拍、燈全開。
