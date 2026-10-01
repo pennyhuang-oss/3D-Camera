@@ -193,7 +193,7 @@ async function main() {
   const probe = document.createElement('canvas');
   if (!probe.getContext('webgl2')) { fail('這個瀏覽器沒有 WebGL2，換 Chrome 或 Edge 試試。'); return; }
   let data;
-  try { data = await fetchAll(); }
+  try { if (location.hash === '#nofetch') throw new Error('skip fetch (#nofetch)'); data = await fetchAll(); }
   catch (e1) {
     console.warn('fetch 失敗，改用 script 載入', e1);
     try { data = await loadViaScripts(); }
