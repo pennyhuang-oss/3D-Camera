@@ -18,7 +18,8 @@
   }
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; overflow: hidden; }
-  #stage { position: absolute; inset: 0; }
+  #stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
   #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
   .panel { position: absolute; left: 16px; top: calc(16px + env(safe-area-inset-top, 0px)); width: min(320px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 2; }
@@ -69,14 +70,14 @@
     <dt>定位</dt><dd>2055 / 2058 張，1.14 px</dd>
     <dt>單位</dt><dd>約公尺</dd>
   </dl>
-  <p class="note"><b>怎麼看</b>：拖曳旋轉、滾輪縮放、右鍵（或雙指）平移。下方按鈕跳到預設視角。</p>
+  <p class="note"><b>怎麼看</b>：拖曳轉頭，滾輪前進後退，W A S D 走動、Q E 升降。手機單指轉頭、雙指捏合前進後退。下方按鈕跳到預設視角。</p>
   <p class="note"><b>尺度</b>：以兩鏡頭 6.5 cm 的估計基線換算，可能偏大約一成，量門寬可校正。走道、玻璃門附近會糊，拍攝時走太快所致。</p>
 </section>
 
 <nav class="bar" id="bar" aria-label="預設視角">
-  <button class="chip" data-view="sofa" aria-pressed="false">沙發區</button>
+  <button class="chip" data-view="sofa" aria-pressed="true">沙發區</button>
   <button class="chip" data-view="desk" aria-pressed="false">辦公桌</button>
-  <button class="chip" data-view="shelf" aria-pressed="true">層架</button>
+  <button class="chip" data-view="shelf" aria-pressed="false">層架</button>
   <button class="chip" data-view="plant" aria-pressed="false">植栽</button>
   <button class="chip" data-view="door" aria-pressed="false">門口</button>
   <span class="hint" id="hint"></span>
@@ -98,11 +99,12 @@
 } }
 </script>
 <script type="module">
+import * as THREE from 'three';
 import * as GS from '@mkkellogg/gaussian-splats-3d';
 
-const UP = [0.6365, -0.5594, 0.5309];
+const UP = [0.2593, -0.9379, 0.2306];
 const VIEWS = {
-  sofa:  { pos: [0.5, 0.241, -0.278],   look: [0.548, 0.906, 1.607] },
+  sofa:  { pos: [0.269, 0.177, -0.080], look: [0.941, 1.085, 1.570] },
   desk:  { pos: [0.199, 0.2, -0.886],   look: [-1.378, 0.557, -2.064] },
   shelf: { pos: [-1.034, 0.115, 1.39],  look: [-1.32, 1.16, 3.071] },
   door:  { pos: [0.269, 0.177, -0.08],  look: [1.954, 1.068, 0.525] },
@@ -180,13 +182,64 @@ async function fetchAll() {
   return out.buffer;
 }
 
+// 第一人稱控制：原地轉頭 + 走動（室內場景不能用繞目標點的 orbit，會甩進牆裡）
+const upV = new THREE.Vector3(...UP).normalize();
+const walk = { pos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), keys: new Set(), viewer: null };
+function applyCamera() {
+  const cam = walk.viewer.camera;
+  cam.position.copy(walk.pos); cam.up.copy(upV);
+  cam.lookAt(walk.pos.clone().add(walk.dir));
+  cam.updateMatrixWorld(true);
+}
+function resort() {   // 載入後與切換視角後強制重排深度，否則會用到舊的相機矩陣，畫面像蒙了一層霧
+  const v = walk.viewer; if (v && v.initialized && !v.sortRunning) v.runSplatSort(true, true);
+}
+function turn(dyaw, dpitch) {
+  walk.dir.applyAxisAngle(upV, dyaw);
+  const right = new THREE.Vector3().crossVectors(walk.dir, upV).normalize();
+  const pitched = walk.dir.clone().applyAxisAngle(right, dpitch);
+  const ang = pitched.angleTo(upV);              // 不讓視線翻過頭頂或腳下
+  if (ang > 0.15 && ang < Math.PI - 0.15) walk.dir.copy(pitched);
+  walk.dir.normalize(); applyCamera();
+}
+function move(forward, strafe, lift) {
+  const right = new THREE.Vector3().crossVectors(walk.dir, upV).normalize();
+  walk.pos.addScaledVector(walk.dir, forward).addScaledVector(right, strafe).addScaledVector(upV, lift);
+  applyCamera();
+}
 function setView(key, viewer) {
   const v = VIEWS[key]; if (!v) return;
-  viewer.camera.position.set(...v.pos);
-  viewer.camera.up.set(...UP);
-  if (viewer.controls) { viewer.controls.target.set(...v.look); viewer.controls.update(); }
-  else viewer.camera.lookAt(...v.look);
+  walk.pos.set(...v.pos); walk.dir.set(v.look[0] - v.pos[0], v.look[1] - v.pos[1], v.look[2] - v.pos[2]).normalize();
+  applyCamera(); resort(); setTimeout(resort, 400);
   document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.view === key)));
+}
+function bindControls(stage) {
+  const pointers = new Map(); let pinchDist = 0;
+  stage.addEventListener('pointerdown', (e) => { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); stage.setPointerCapture(e.pointerId); stage.classList.add('dragging');
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); } });
+  stage.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 1) turn(-dx * 0.0035, -dy * 0.0035);
+    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchDist) move((d - pinchDist) * 0.006, 0, 0); pinchDist = d; }
+  });
+  const end = (e) => { pointers.delete(e.pointerId); pinchDist = 0; if (!pointers.size) stage.classList.remove('dragging'); };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); move(Math.max(-0.4, Math.min(0.4, -e.deltaY * 0.0025)), 0, 0); }, { passive: false });
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; walk.keys.add(e.key.toLowerCase()); });
+  window.addEventListener('keyup', (e) => walk.keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => walk.keys.clear());
+  let last = performance.now();
+  (function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; const k = walk.keys; const sp = 1.4 * dt;
+    let f = 0, st = 0, l = 0;
+    if (k.has('w') || k.has('arrowup')) f += sp; if (k.has('s') || k.has('arrowdown')) f -= sp;
+    if (k.has('d') || k.has('arrowright')) st += sp; if (k.has('a') || k.has('arrowleft')) st -= sp;
+    if (k.has('e')) l += sp; if (k.has('q')) l -= sp;
+    if (f || st || l) move(f, st, l);
+    requestAnimationFrame(tick);
+  })(last);
 }
 
 async function main() {
@@ -204,15 +257,16 @@ async function main() {
   const viewer = new GS.Viewer({
     rootElement: $('stage'),
     cameraUp: UP,
-    initialCameraPosition: VIEWS.shelf.pos,
-    initialCameraLookAt: VIEWS.shelf.look,
+    initialCameraPosition: VIEWS.sofa.pos,
+    initialCameraLookAt: VIEWS.sofa.look,
     sharedMemoryForWorkers: false,
     gpuAcceleratedSort: false,
     showLoadingUI: false,
     splatAlphaRemovalThreshold: isSmall ? 10 : 2,
     sceneRevealMode: GS.SceneRevealMode.Instant,
-    useBuiltInControls: true,
+    useBuiltInControls: false,
   });
+  walk.viewer = viewer;
   try {
     const buffer = await GS.SplatLoader.loadFromFileData(data, isSmall ? 10 : 2, isSmall ? 1 : 0, true);
     $('count').textContent = Math.floor(data.byteLength / SPLAT_BYTES).toLocaleString('en-US');
@@ -221,7 +275,7 @@ async function main() {
     viewer.start();
   } catch (e) { fail('場景建立失敗：' + (e && e.message ? e.message : e)); return; }
   $('loading').hidden = true;
-  setView('shelf', viewer);
+  setView('sofa', viewer); bindControls($('stage'));
   $('hint').textContent = isSmall ? '精簡模式（手機）' : '';
   document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => setView(c.dataset.view, viewer)));
   $('toggle').addEventListener('click', () => {
