@@ -91,8 +91,8 @@ mklink /J work\scene\images work\pin
 老闆辦公室成品：https://claude.ai/artifact/A4mp9d5wS8E11RbV38SAaF （私人連結，要給別人看請在頁面 Share 設定）
 ```
 pip install plyfile
-python scripts/ply_to_splat.py workoss.ply workiewer        # .ply → .splat（48 MB）→ 14 MB 一塊
-copy scripts\splat_viewer.html workiewer\index.html           # 改 CHUNKS、VIEWS（預設視角）
+python scripts/ply_to_splat.py work\boss.ply work\viewer        # .ply → .splat（48 MB）→ 14 MB 一塊
+copy scripts\splat_viewer.html work\viewer\index.html           # 改 CHUNKS、VIEWS（預設視角）
 ```
 然後用 Claude Code 的 Artifact 工具把 `index.html` 連同 `boss.*.wasm` 一起發布。GitHub Release 的檔案沒有 CORS 標頭，網頁檢視器不能直接抓，所以資料要跟網頁放在一起。
 
