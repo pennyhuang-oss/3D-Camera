@@ -87,6 +87,15 @@ mklink /J work\scene\images work\pin
 **Postshot 的授權**：Free 版可以把影片做成場景、在裡面走動看，但**不能匯出 .ply**（Indie 付費功能）、命令列是 Studio 付費功能、且限非商業用途。要 .ply 走上面的 COLMAP + Brush。
 把 `work\scene`（含 `sparse\0` 與 `images`）拖進 Postshot 也能直接訓練（會跳過它自己的定位）。
 
+### 網頁版檢視器（Claude Artifact）
+老闆辦公室成品：https://claude.ai/artifact/A4mp9d5wS8E11RbV38SAaF （私人連結，要給別人看請在頁面 Share 設定）
+```
+pip install plyfile
+python scripts/ply_to_splat.py workoss.ply workiewer        # .ply → .splat（48 MB）→ 14 MB 一塊
+copy scripts\splat_viewer.html workiewer\index.html           # 改 CHUNKS、VIEWS（預設視角）
+```
+然後用 Claude Code 的 Artifact 工具把 `index.html` 連同 `boss.*.wasm` 一起發布。GitHub Release 的檔案沒有 CORS 標頭，網頁檢視器不能直接抓，所以資料要跟網頁放在一起。
+
 ### 沒有 GPU（CPU 版，出點雲）
 ```
 python scripts/video_to_frames.py 影片.mp4 work/frames --fps 3

@@ -1,0 +1,196 @@
+<meta charset="utf-8">
+<title>老闆辦公室 3D 掃描</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: full-bleed WebGL stage; one floating info panel top-left; one control bar at the bottom. Single dark theme by choice (a 3D viewer is a dark canvas). */
+  :root {
+    --bg: #0c0e11;
+    --panel: rgba(18, 21, 26, 0.82);
+    --line: rgba(255, 255, 255, 0.12);
+    --fg: #ebe8e1;
+    --muted: #9b9c97;
+    --accent: #7fc69d;        /* the banker's lamp green from the scene */
+    --accent-ink: #0c0e11;
+    --danger: #e08a7a;
+    --font-ui: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-data: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; overflow: hidden; }
+  #stage { position: absolute; inset: 0; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  .panel { position: absolute; left: 16px; top: calc(16px + env(safe-area-inset-top, 0px)); width: min(320px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 2; }
+  .panel h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0.01em; text-wrap: balance; }
+  .panel .sub { margin: 2px 0 10px; color: var(--muted); font-size: 12px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12px; margin: 0; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+  .note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  .note b { color: var(--fg); font-weight: 500; }
+  .panel.collapsed .facts, .panel.collapsed .note, .panel.collapsed .sub { display: none; }
+  .toggle { position: absolute; right: 10px; top: 10px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; width: 26px; height: 26px; cursor: pointer; font-size: 14px; line-height: 1; }
+  .toggle:hover, .toggle:focus-visible { color: var(--fg); border-color: var(--fg); outline: none; }
+
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; z-index: 2; background: linear-gradient(to top, rgba(12,14,17,0.85), rgba(12,14,17,0)); }
+  .chip { font: 500 13px/1 var(--font-ui); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .chip:hover, .chip:focus-visible { border-color: var(--accent); outline: none; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+  #loading[hidden] { display: none; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 3; }
+  .load-card { width: min(360px, calc(100vw - 32px)); }
+  .load-card h2 { margin: 0 0 4px; font-size: 15px; font-weight: 500; }
+  .load-card p { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+  .track { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s; }
+  .pct { margin-top: 8px; font-family: var(--font-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; display: flex; justify-content: space-between; }
+  .err { color: var(--danger); }
+  .load-card button { margin-top: 12px; }
+
+  @media (max-width: 480px) {
+    .panel { width: calc(100vw - 32px); }
+    .hint { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+</style>
+
+<div id="stage"></div>
+
+<section class="panel" id="panel">
+  <button class="toggle" id="toggle" aria-label="收合資訊" title="收合資訊">−</button>
+  <h1>老闆辦公室 3D 掃描</h1>
+  <p class="sub">Tarsier VR180 走動錄影 → Gaussian Splatting</p>
+  <dl class="facts">
+    <dt>拍攝</dt><dd>2026-09-30，114 秒</dd>
+    <dt>高斯數</dt><dd id="count">1,512,179</dd>
+    <dt>定位</dt><dd>2055 / 2058 張，1.14 px</dd>
+    <dt>單位</dt><dd>約公尺</dd>
+  </dl>
+  <p class="note"><b>怎麼看</b>：拖曳旋轉、滾輪縮放、右鍵（或雙指）平移。下方按鈕跳到預設視角。</p>
+  <p class="note"><b>尺度</b>：以兩鏡頭 6.5 cm 的估計基線換算，可能偏大約一成，量門寬可校正。走道、玻璃門附近會糊，拍攝時走太快所致。</p>
+</section>
+
+<nav class="bar" id="bar" aria-label="預設視角">
+  <button class="chip" data-view="sofa" aria-pressed="false">沙發區</button>
+  <button class="chip" data-view="desk" aria-pressed="false">辦公桌</button>
+  <button class="chip" data-view="shelf" aria-pressed="true">層架</button>
+  <button class="chip" data-view="plant" aria-pressed="false">植栽</button>
+  <button class="chip" data-view="door" aria-pressed="false">門口</button>
+  <span class="hint" id="hint"></span>
+</nav>
+
+<div id="loading">
+  <div class="load-card">
+    <h2 id="ltitle">載入場景</h2>
+    <p id="ldesc">四段資料共 48 MB，第一次開會花一點時間。</p>
+    <div class="track"><div class="fill" id="fill"></div></div>
+    <div class="pct"><span id="lstep">連線中</span><span id="lpct">0%</span></div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "@mkkellogg/gaussian-splats-3d": "https://unpkg.com/@mkkellogg/gaussian-splats-3d@0.4.7/build/gaussian-splats-3d.module.js"
+} }
+</script>
+<script type="module">
+import * as GS from '@mkkellogg/gaussian-splats-3d';
+
+const UP = [0.6365, -0.5594, 0.5309];
+const VIEWS = {
+  sofa:  { pos: [0.5, 0.241, -0.278],   look: [0.548, 0.906, 1.607] },
+  desk:  { pos: [0.199, 0.2, -0.886],   look: [-1.378, 0.557, -2.064] },
+  shelf: { pos: [-1.034, 0.115, 1.39],  look: [-1.32, 1.16, 3.071] },
+  door:  { pos: [0.269, 0.177, -0.08],  look: [1.954, 1.068, 0.525] },
+  plant: { pos: [-0.456, -0.07, -0.38], look: [-1.167, -0.412, -2.218] },
+};
+const CHUNKS = ['boss.0.wasm', 'boss.1.wasm', 'boss.2.wasm', 'boss.3.wasm'];
+const SPLAT_BYTES = 32;
+
+const $ = (id) => document.getElementById(id);
+const fill = $('fill'), lpct = $('lpct'), lstep = $('lstep');
+const isSmall = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.deviceMemory && navigator.deviceMemory < 6);
+
+function fail(msg) {
+  $('ltitle').textContent = '載入失敗';
+  $('ldesc').innerHTML = `<span class="err">${msg}</span>`;
+  lstep.textContent = '';
+}
+
+async function fetchAll() {
+  const bufs = []; let done = 0;
+  const totals = [];
+  for (let i = 0; i < CHUNKS.length; i++) {
+    lstep.textContent = `下載第 ${i + 1} / ${CHUNKS.length} 段`;
+    const r = await fetch(CHUNKS[i]);
+    if (!r.ok) throw new Error(`資料段 ${CHUNKS[i]} 讀不到（${r.status}）`);
+    const total = Number(r.headers.get('content-length')) || 14e6; totals[i] = total;
+    const reader = r.body.getReader(); const parts = []; let got = 0;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      parts.push(value); got += value.length;
+      const pct = Math.min(99, Math.round(((done + got) / 48.4e6) * 100));
+      fill.style.width = pct + '%'; lpct.textContent = pct + '%';
+    }
+    done += got; bufs.push(...parts);
+  }
+  const n = bufs.reduce((a, b) => a + b.length, 0);
+  const out = new Uint8Array(n); let o = 0;
+  for (const b of bufs) { out.set(b, o); o += b.length; }
+  return out.buffer;
+}
+
+function setView(key, viewer) {
+  const v = VIEWS[key]; if (!v) return;
+  viewer.camera.position.set(...v.pos);
+  viewer.camera.up.set(...UP);
+  if (viewer.controls) { viewer.controls.target.set(...v.look); viewer.controls.update(); }
+  else viewer.camera.lookAt(...v.look);
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.view === key)));
+}
+
+async function main() {
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('webgl2')) { fail('這個瀏覽器沒有 WebGL2，換 Chrome 或 Edge 試試。'); return; }
+  let data;
+  try { data = await fetchAll(); } catch (e) { fail(e.message); return; }
+  lstep.textContent = '解析高斯資料'; lpct.textContent = '';
+  const viewer = new GS.Viewer({
+    rootElement: $('stage'),
+    cameraUp: UP,
+    initialCameraPosition: VIEWS.shelf.pos,
+    initialCameraLookAt: VIEWS.shelf.look,
+    sharedMemoryForWorkers: false,
+    gpuAcceleratedSort: false,
+    showLoadingUI: false,
+    splatAlphaRemovalThreshold: isSmall ? 10 : 2,
+    sceneRevealMode: GS.SceneRevealMode.Instant,
+    useBuiltInControls: true,
+  });
+  try {
+    const buffer = await GS.SplatLoader.loadFromFileData(data, isSmall ? 10 : 2, isSmall ? 1 : 0, true);
+    $('count').textContent = Math.floor(data.byteLength / SPLAT_BYTES).toLocaleString('en-US');
+    lstep.textContent = '建立場景';
+    await viewer.addSplatBuffers([buffer], [{}], true, false, false);
+    viewer.start();
+  } catch (e) { fail('場景建立失敗：' + (e && e.message ? e.message : e)); return; }
+  $('loading').hidden = true;
+  setView('shelf', viewer);
+  $('hint').textContent = isSmall ? '精簡模式（手機）' : '';
+  document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => setView(c.dataset.view, viewer)));
+  $('toggle').addEventListener('click', () => {
+    const p = $('panel'); const c = p.classList.toggle('collapsed');
+    $('toggle').textContent = c ? '+' : '−'; $('toggle').setAttribute('aria-label', c ? '展開資訊' : '收合資訊');
+  });
+  window.addEventListener('keydown', (e) => {
+    const map = { '1': 'sofa', '2': 'desk', '3': 'shelf', '4': 'plant', '5': 'door' };
+    if (map[e.key]) setView(map[e.key], viewer);
+  });
+}
+main();
+</script>
