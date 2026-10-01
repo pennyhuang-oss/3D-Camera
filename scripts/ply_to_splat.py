@@ -2,11 +2,12 @@
 """把 Gaussian Splatting 的 .ply 轉成精簡的 .splat（antimatter15 格式，每個高斯 32 bytes，只留 DC 顏色），並切成小塊給網頁檢視器用。
 
 用法: python scripts/ply_to_splat.py <in.ply> <輸出資料夾> [--chunk-mb 14] [--max-dist 25]
-輸出 <資料夾>/boss.splat 與 boss.0.wasm, boss.1.wasm ...（副檔名用 .wasm 是因為 Claude Artifact 只收它認得的二進位類型；內容就是 .splat 的位元組）。
+輸出 <資料夾>/boss.splat、boss.N.wasm（原始位元組，14 MB 一塊，副檔名用 .wasm 是因為 Claude Artifact 只收它認得的二進位類型）
+與 boss.N.js（同一份資料的 base64，9 MB 一塊；Claude 桌面 App 的檢視窗擋 fetch，網頁會改用 <script> 載入這些）。
 排序：大且不透明的高斯排前面（antimatter15 convert.py 的做法），只載入前幾塊也看得出大樣。
 網頁範本在 scripts/splat_viewer.html，改 CHUNKS 與 VIEWS（預設視角，用 COLMAP 相機位置算）即可發布。
 """
-import sys, argparse, pathlib
+import sys, argparse, pathlib, base64
 import numpy as np
 from plyfile import PlyData
 
@@ -35,7 +36,13 @@ def main():
     parts = [raw[i:i + ch] for i in range(0, len(raw), ch)]
     for f in out.glob(f'{a.name}.*.wasm'): f.unlink()
     for i, p in enumerate(parts): (out / f'{a.name}.{i}.wasm').write_bytes(p)
-    print(f'{len(v)} → 保留 {len(order)} 個高斯，{len(raw)/1e6:.1f} MB，切成 {len(parts)} 塊：' + ', '.join(f'{len(p)/1e6:.1f}MB' for p in parts))
+    jch = 9_000_000; jch -= jch % 32
+    jparts = [raw[i:i + jch] for i in range(0, len(raw), jch)]
+    for f in out.glob(f'{a.name}.*.js'): f.unlink()
+    for i, p in enumerate(jparts):
+        (out / f'{a.name}.{i}.js').write_text(f'(window.__splat=window.__splat||{{}})[{i}]="{base64.b64encode(p).decode()}";', encoding='ascii')
+    print(f'{len(v)} → 保留 {len(order)} 個高斯，{len(raw)/1e6:.1f} MB；.wasm {len(parts)} 塊、.js {len(jparts)} 塊。'
+          f'網頁範本的 CHUNKS / JS_CHUNKS / TOTAL_BYTES 要改成 {len(parts)} / {len(jparts)} / {len(raw)}')
 
 if __name__ == '__main__':
     main()
